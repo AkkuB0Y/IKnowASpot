@@ -1,0 +1,46 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider   = "postgresql"
+  url        = env("DATABASE_URL")
+  directUrl  = env("DIRECT_URL")
+}
+
+model Spot {
+  id          String   @id @default(uuid())
+  title       String
+  description String?
+  image_url   String?
+  latitude    Float
+  longitude   Float
+  avg_rating  Float    @default(0)
+  author_name String?
+  author_id   String?
+  created_at  DateTime @default(now())
+  updated_at  DateTime @updatedAt
+
+  likes       Like[]
+  ratings     Rating[]
+}
+
+model Like {
+  id        String   @id @default(cuid())
+  user_id   String
+  spot_id   String
+  spot      Spot     @relation(fields: [spot_id], references: [id], onDelete: Cascade)
+  created_at DateTime @default(now())
+
+  @@unique([user_id, spot_id])
+}
+
+model Rating {
+  id        String   @id @default(uuid())
+  score     Int
+  comment   String?
+  created_at DateTime @default(now())
+  
+  spot_id   String
+  spot      Spot     @relation(fields: [spot_id], references: [id])
+}
