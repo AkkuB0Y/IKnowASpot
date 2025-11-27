@@ -15,6 +15,7 @@ model Spot {
   image_url   String?
   latitude    Float
   longitude   Float
+  address     String?
   avg_rating  Float    @default(0)
   author_name String?
   author_id   String?

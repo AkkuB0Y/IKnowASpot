@@ -1,9 +1,11 @@
 "use client";
 
 import React, { useState, useCallback, useRef, useEffect } from 'react';
-import Map, { NavigationControl, Marker, Popup, MapLayerMouseEvent, MapRef } from 'react-map-gl';
+import Map, { NavigationControl, Marker, Popup, MapLayerMouseEvent, MapRef, useControl } from 'react-map-gl';
 import 'mapbox-gl/dist/mapbox-gl.css';
-import { MapPin, Plus, Image as ImageIcon, X, Trash2, LogIn, LogOut, Github, Chrome, Shield, Heart } from 'lucide-react';
+import '@mapbox/mapbox-gl-geocoder/dist/mapbox-gl-geocoder.css';
+import MapboxGeocoder from '@mapbox/mapbox-gl-geocoder';
+import { MapPin, Plus, Image as ImageIcon, X, Trash2, LogIn, LogOut, Github, Chrome, Shield, Heart, Search } from 'lucide-react';
 import { createSpot, deleteSpot, toggleLike } from '@/actions/spots';
 import { useRouter } from 'next/navigation';
 import { CldUploadWidget } from 'next-cloudinary';
@@ -16,6 +18,7 @@ interface Spot {
   image_url: string | null;
   latitude: number;
   longitude: number;
+  address: string | null;
   author_name: string | null;
   author_id: string | null;
   like_count: number;
@@ -26,6 +29,23 @@ interface MapComponentProps {
   initialSpots: Spot[];
 }
 
+// Geocoder Control Component
+const GeocoderControl = () => {
+  const mapboxToken = process.env.NEXT_PUBLIC_MAPBOX_TOKEN;
+  useControl(
+    () => {
+      const ctrl = new MapboxGeocoder({
+        accessToken: mapboxToken || '',
+        marker: false,
+        collapsed: true,
+      });
+      return ctrl as any;
+    },
+    { position: 'top-left' }
+  );
+  return null;
+};
+
 export default function MapComponent({ initialSpots }: MapComponentProps) {
   const mapboxToken = process.env.NEXT_PUBLIC_MAPBOX_TOKEN;
   const router = useRouter();
@@ -33,7 +53,7 @@ export default function MapComponent({ initialSpots }: MapComponentProps) {
   const mapRef = useRef<MapRef>(null);
   const [spots, setSpots] = useState<Spot[]>(initialSpots);
   const [visibleSpots, setVisibleSpots] = useState<Spot[]>(initialSpots);
-  const [newSpotLocation, setNewSpotLocation] = useState<{ lat: number, lng: number } | null>(null);
+  const [newSpotLocation, setNewSpotLocation] = useState<{ lat: number, lng: number, address?: string } | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [uploadedImageUrl, setUploadedImageUrl] = useState<string | null>(null);
 
@@ -79,12 +99,27 @@ export default function MapComponent({ initialSpots }: MapComponentProps) {
     }
   }, []);
 
-  const handleMapClick = useCallback((event: MapLayerMouseEvent) => {
+  const handleMapClick = useCallback(async (event: MapLayerMouseEvent) => {
     if (!session) return; // Any logged in user can add spots
     const { lng, lat } = event.lngLat;
-    setNewSpotLocation({ lat, lng });
+
+    // Reverse Geocoding
+    let address = '';
+    try {
+      const response = await fetch(
+        `https://api.mapbox.com/geocoding/v5/mapbox.places/${lng},${lat}.json?access_token=${mapboxToken}`
+      );
+      const data = await response.json();
+      if (data.features && data.features.length > 0) {
+        address = data.features[0].place_name;
+      }
+    } catch (error) {
+      console.error("Error fetching address:", error);
+    }
+
+    setNewSpotLocation({ lat, lng, address });
     setUploadedImageUrl(null);
-  }, [session]);
+  }, [session, mapboxToken]);
 
   const handleLike = async (e: React.MouseEvent, spot: Spot) => {
     e.stopPropagation();
@@ -124,6 +159,7 @@ export default function MapComponent({ initialSpots }: MapComponentProps) {
     const formData = new FormData(e.currentTarget);
     const title = formData.get('title') as string;
     const description = formData.get('description') as string;
+    const address = formData.get('address') as string;
 
     const result = await createSpot({
       title,
@@ -131,11 +167,18 @@ export default function MapComponent({ initialSpots }: MapComponentProps) {
       latitude: newSpotLocation.lat,
       longitude: newSpotLocation.lng,
       image_url: uploadedImageUrl || undefined,
+      address,
     });
 
     if (result.success && result.data) {
       // Add new spot with default like data
-      const newSpot = { ...result.data, like_count: 0, is_liked: false };
+      const spotData = result.data as any;
+      const newSpot: Spot = {
+        ...spotData,
+        address: spotData.address || null,
+        like_count: 0,
+        is_liked: false
+      };
       const updatedSpots = [newSpot, ...spots];
       setSpots(updatedSpots);
       setNewSpotLocation(null);
@@ -243,6 +286,11 @@ export default function MapComponent({ initialSpots }: MapComponentProps) {
                       {spot.like_count}
                     </button>
                   </div>
+                  {spot.address && (
+                    <p className="text-xs text-gray-500 mt-1 flex items-center gap-1">
+                      <MapPin size={10} /> {spot.address}
+                    </p>
+                  )}
                   {spot.description && <p className="text-sm text-gray-600 mt-1">{spot.description}</p>}
                   {spot.author_name && (
                     <p className="text-xs text-gray-400 mt-2">Added by {spot.author_name}</p>
@@ -285,6 +333,7 @@ export default function MapComponent({ initialSpots }: MapComponentProps) {
           onLoad={updateVisibleSpots}
           cursor={session ? 'crosshair' : 'grab'}
         >
+          <GeocoderControl />
           <NavigationControl position="top-right" />
 
           {/* Existing Spots */}
@@ -314,6 +363,9 @@ export default function MapComponent({ initialSpots }: MapComponentProps) {
                         <Heart size={10} fill="currentColor" /> {spot.like_count}
                       </div>
                     </div>
+                    {spot.address && (
+                      <p className="text-xs text-gray-500 mt-1 truncate max-w-[180px]">{spot.address}</p>
+                    )}
                     {spot.description && <p className="text-xs text-gray-600">{spot.description}</p>}
                     {spot.author_name && (
                       <p className="text-xs text-gray-400 mt-1">By {spot.author_name}</p>
@@ -350,6 +402,12 @@ export default function MapComponent({ initialSpots }: MapComponentProps) {
                     required
                     className="border p-2 rounded text-sm text-gray-900 w-full"
                     autoFocus
+                  />
+                  <input
+                    name="address"
+                    placeholder="Address"
+                    defaultValue={newSpotLocation.address || ''}
+                    className="border p-2 rounded text-sm text-gray-900 w-full bg-gray-50"
                   />
                   <textarea
                     name="description"

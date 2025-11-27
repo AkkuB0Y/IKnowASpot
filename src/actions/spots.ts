@@ -74,7 +74,7 @@ export async function toggleLike(spotId: string) {
     }
 }
 
-export async function createSpot(data: { title: string; description: string; latitude: number; longitude: number; image_url?: string }) {
+export async function createSpot(data: { title: string; description: string; latitude: number; longitude: number; image_url?: string; address?: string }) {
     try {
         const session = await getServerSession(authOptions);
         if (!session || !session.user) {
@@ -88,6 +88,7 @@ export async function createSpot(data: { title: string; description: string; lat
                 latitude: data.latitude,
                 longitude: data.longitude,
                 image_url: data.image_url,
+                address: data.address,
                 author_name: session.user.name || 'Anonymous',
                 author_id: (session.user as any).id,
             }
